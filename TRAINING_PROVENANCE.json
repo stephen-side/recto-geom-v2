@@ -1,0 +1,84 @@
+{
+  "release_package": "recto-geom-v2",
+  "version": "2.0.0",
+  "license": "MIT",
+  "domain": "3D Local Papyrus Sheet Geometry, Signed Recto-Face SDF, Touching-Wrap Seam Detection & VC3D .tifxyz Surface Unwrapping",
+  "ink_detection_weights_included": false,
+  "zero_gp27_reserved_overlap": true,
+  "zero_blind_holdout_overlap": true,
+  "blind_holdouts_excluded_from_training": [
+    "PHerc0841",
+    "PHerc0343",
+    "PHerc0306B"
+  ],
+  "checkpoints": [
+    {
+      "file": "weights/best_recto_geom_net3d_v2.pt",
+      "arch": "CropRectoGeomNet3DV2",
+      "n_params": 16637797,
+      "size_bytes": 33320217,
+      "sha256": "62775cad08310daff433ff9c50ab910370c8f990b54eab4133d284e29fa03453",
+      "trained_from_scratch": true,
+      "pretrained_initialization": "none",
+      "training_steps": 3000,
+      "best_step": 2500,
+      "val_metrics_7scroll": {
+        "zero_cross_abs_med_vx": 0.609,
+        "zero_cross_bias_med_vx": -0.174,
+        "u_dist_mae_vx": 0.790,
+        "pct_u_dist_le_1p25vx": 80.17,
+        "sfold_normal_deg_med": 8.764
+      }
+    },
+    {
+      "file": "weights/best_recto_geom_net3d_seam_v1.pt",
+      "arch": "CropRectoGeomNet3D",
+      "n_params": 6759520,
+      "size_bytes": 13543752,
+      "sha256": "5cdc242a53e7f55a43e5de0a93c4f77a1e8dc6e7eba1a67e43af06e38c3ff5b4",
+      "trained_from_scratch": true,
+      "pretrained_initialization": "none",
+      "training_steps": 3000,
+      "best_step": 2400,
+      "val_metrics": {
+        "normal_deg_med": 5.15,
+        "u_dist_mae_vx": 0.832,
+        "pct_u_dist_le_1p5vx": 88.6,
+        "touching_seam_f1": 0.956
+      }
+    }
+  ],
+  "training_corpus_7_legal_scrolls": {
+    "total_cubes_192x192x192": 184,
+    "train_cubes": 170,
+    "val_cubes": 14,
+    "tifxyz_quad_densification_max_step_vx": 0.65,
+    "scroll_cube_counts": {
+      "PHerc1667": 62,
+      "PHerc0139": 36,
+      "PHerc0500P2": 21,
+      "PHercParis4": 21,
+      "PHerc0009B": 19,
+      "PHerc0814": 13,
+      "PHercMAN5": 12
+    }
+  },
+  "held_out_pherc0841_2877_benchmark_142512_checks": {
+    "scroll_id": "PHerc0841",
+    "scan_id": "20250821151531",
+    "voxel_um": 9.366,
+    "energy_kev": 113.0,
+    "crop_shape_zyx": [256, 256, 256],
+    "crop_extent_mm": 2.3977,
+    "external_mesh_at_inference": false,
+    "n_crops_step160": 211,
+    "total_interior_gt_checks": 142512,
+    "v1_midplane_baseline_median_abs_dz_vx": 3.0115,
+    "v2_recto_face_median_abs_dz_vx": 1.8210,
+    "relative_dz_error_reduction_pct": 39.53,
+    "weighted_pct_le_1vx": 31.65,
+    "weighted_pct_le_1p5vx": 45.53,
+    "weighted_pct_le_2vx": 57.75,
+    "weighted_median_normal_deg": 5.975
+  }
+}

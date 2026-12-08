@@ -1,0 +1,2 @@
+62775cad08310daff433ff9c50ab910370c8f990b54eab4133d284e29fa03453  best_recto_geom_net3d_v2.pt
+5cdc242a53e7f55a43e5de0a93c4f77a1e8dc6e7eba1a67e43af06e38c3ff5b4  best_recto_geom_net3d_seam_v1.pt

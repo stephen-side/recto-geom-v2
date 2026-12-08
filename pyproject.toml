@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recto-geom-v2"
+version = "2.0.0"
+description = "CropRectoGeomNet3D-v2 & NeuralSheetTracerV4: O_h-equivariant 3D signed recto-face SDF, touching-seam field, and crop-local (.tifxyz) papyrus sheet unwrapper for Herculaneum micro-CT volumes."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+  "numpy>=1.24",
+  "opencv-python-headless>=4.8",
+  "scipy>=1.10",
+  "tifffile>=2023.7",
+  "torch>=2.1",
+  "httpx>=0.25",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.4"]
+
+[project.urls]
+Repository = "https://github.com/stephen-side/recto-geom-v2"
+Releases = "https://github.com/stephen-side/recto-geom-v2/releases/tag/v2.0.0"
+
+[project.scripts]
+recto-geom-v2-bench2877 = "recto_geom_v2.benchmark_2877_geometry:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

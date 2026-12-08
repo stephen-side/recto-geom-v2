@@ -1,0 +1,15 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Model weight binaries (distributed via GitHub Release v2.0.0; SHA256SUMS.txt is tracked)
+weights/*.pt
+
+# Local evaluation caches & generated outputs
+cache_2877/
+unwrapped_sheets/
+*.npz
