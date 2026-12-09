@@ -4,6 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+![PHerc0841 (022814) 0%-mesh recto tracing: v2.0.0 vs v2.1.0 Newton refinement](assets/recto_geom_v21_newton_comparison.png)
+
 ---
 
 ## What's New in `v2.1.0` (`100%` Pure MIT Code, Reusing Scratch-Trained `v2.0.0` MIT Checkpoints)

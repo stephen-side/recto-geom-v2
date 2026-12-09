@@ -341,7 +341,10 @@ def test_zero_ink_ip_zero_atlas_and_zero_eval_cache_leakage() -> None:
         if fp.resolve() == this_test:
             continue
         is_text = fp.suffix in text_exts or fp.name in {"LICENSE", ".gitignore"}
-        assert is_text or fp.parent == (RELEASE_ROOT / "weights"), f"Unexpected file in release: {fp}"
+        is_allowed_asset = (fp.parent == (RELEASE_ROOT / "weights")) or (
+            fp.parent == (RELEASE_ROOT / "assets") and fp.suffix.lower() in {".png", ".jpg", ".jpeg", ".svg"}
+        )
+        assert is_text or is_allowed_asset, f"Unexpected file in release: {fp}"
         if is_text:
             txt = fp.read_text(encoding="utf-8")
             m = rx.search(txt)

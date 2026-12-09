@@ -289,7 +289,7 @@ class NeuralSheetTracerV4(LocalSheetTracer):
         self.newton_max_step_vx = float(newton_max_step_vx)
         self.newton_slope_floor = float(newton_slope_floor)
         self.umbilicus: UmbilicusSpline | None = umbilicus
-        self.rn_sign_consistency_thr = 0.45
+        self.rn_sign_consistency_thr = 0.35
         self.last_eff_recto_snap_blend: float = 0.0
         self.last_rn_sign_consistency: float = 1.0
         self.last_unsigned_swirl_fallback: bool = False
