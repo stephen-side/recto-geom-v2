@@ -34,6 +34,7 @@ from recto_geom_v2.model import (
     nematic5_to_unit_normal_and_coh,
     normalize_crop_ct_robust,
 )
+from recto_geom_v2.umbilicus import UmbilicusSpline, orient_traced_sheets_inward
 
 
 @dataclass
@@ -260,8 +261,13 @@ class NeuralSheetTracerV4(LocalSheetTracer):
         min_sheet_sep_vx: float = 5.0,
         uv_size: int = 288,
         n_size: int = 320,
-        step_uv: int = 4,
+        step_uv: int = 2,
         slope_clamp: float = 2.65,
+        newton_iters: int = 3,
+        newton_damping: float = 0.65,
+        newton_max_step_vx: float = 0.85,
+        newton_slope_floor: float = 0.45,
+        umbilicus: UmbilicusSpline | None = None,
     ) -> None:
         super().__init__(
             uv_size=uv_size,
@@ -278,12 +284,136 @@ class NeuralSheetTracerV4(LocalSheetTracer):
         self.recto_snap_half_vx = float(recto_snap_half_vx)
         self.recto_snap_blend = float(recto_snap_blend)
         self.octant_patch_side = int(octant_patch_side)
+        self.newton_iters = int(newton_iters)
+        self.newton_damping = float(newton_damping)
+        self.newton_max_step_vx = float(newton_max_step_vx)
+        self.newton_slope_floor = float(newton_slope_floor)
+        self.umbilicus: UmbilicusSpline | None = umbilicus
         self.rn_sign_consistency_thr = 0.45
         self.last_eff_recto_snap_blend: float = 0.0
         self.last_rn_sign_consistency: float = 1.0
         self.last_unsigned_swirl_fallback: bool = False
+        self.last_newton_refined_pixels: int = 0
+        self.last_inward_lock_fraction: float | None = None
         self._last_recto_nrm_s2: torch.Tensor | None = None
         self._last_carved_ridge_unsigned_1x: torch.Tensor | None = None
+        self._last_s_recto_1x: torch.Tensor | None = None
+        self._last_recto_face_1x: torch.Tensor | None = None
+
+    def set_umbilicus(self, umbilicus: UmbilicusSpline | None) -> None:
+        """Attach or clear an optional `UmbilicusSpline` for inward (`-r_hat`) sheet-normal polarity locking."""
+        self.umbilicus = umbilicus
+
+    @staticmethod
+    def _sample_3d_field_at_zyx(
+        field_dhw: torch.Tensor,
+        z_uv: torch.Tensor,
+        y_uv: torch.Tensor,
+        x_uv: torch.Tensor,
+    ) -> torch.Tensor:
+        while field_dhw.ndim > 3 and field_dhw.shape[0] == 1:
+            field_dhw = field_dhw.squeeze(0)
+        D, H, W = (int(v) for v in field_dhw.shape)
+        grid = torch.stack(
+            [
+                (x_uv / max(float(W - 1), 1.0)) * 2.0 - 1.0,
+                (y_uv / max(float(H - 1), 1.0)) * 2.0 - 1.0,
+                (z_uv / max(float(D - 1), 1.0)) * 2.0 - 1.0,
+            ],
+            dim=-1,
+        )[None, None]
+        return F.grid_sample(field_dhw[None, None], grid, mode="bilinear", padding_mode="border", align_corners=True)[0, 0, 0]
+
+    @torch.inference_mode()
+    def _refine_sheets_full_uv_newton(
+        self,
+        sheets: list[TracedSheet],
+        *,
+        crop_shape: tuple[int, int, int],
+        dominant_n0: torch.Tensor,
+        dominant_u0: torch.Tensor,
+        dominant_v0: torch.Tensor,
+        u_ax: torch.Tensor,
+        v_ax: torch.Tensor,
+    ) -> list[TracedSheet]:
+        """Apply 3-step slope-normalized damped Newton `s_recto(x) -> 0` refinement at full `1.0 vx` `(U, V)` pitch."""
+        self.last_newton_refined_pixels = 0
+        sr_1x = self._last_s_recto_1x
+        rf_1x = self._last_recto_face_1x
+        if (
+            sr_1x is None
+            or rf_1x is None
+            or not sheets
+            or self.newton_iters <= 0
+            or self.last_unsigned_swirl_fallback
+        ):
+            return sheets
+
+        D, H, W = (int(v) for v in crop_shape)
+        dev = sr_1x.device
+        c_zyx = torch.tensor([(D - 1) * 0.5, (H - 1) * 0.5, (W - 1) * 0.5], device=dev)
+        u_g = u_ax[:, None]
+        v_g = v_ax[None, :]
+        eps = 0.75
+        s_floor = max(float(self.newton_slope_floor), 0.10)
+
+        refined: list[TracedSheet] = []
+        total_act = 0
+        for sh in sheets:
+            h_cur = sh.h_uv.clone()
+            orig_nrm = sh.normal_zyx_uv
+
+            for _ in range(self.newton_iters):
+                sz = c_zyx[0] + h_cur * dominant_n0[0] + u_g * dominant_u0[0] + v_g * dominant_v0[0]
+                sy = c_zyx[1] + h_cur * dominant_n0[1] + u_g * dominant_u0[1] + v_g * dominant_v0[1]
+                sx = c_zyx[2] + h_cur * dominant_n0[2] + u_g * dominant_u0[2] + v_g * dominant_v0[2]
+
+                s0 = self._sample_3d_field_at_zyx(sr_1x, sz, sy, sx)
+                sp = self._sample_3d_field_at_zyx(
+                    sr_1x, sz + eps * dominant_n0[0], sy + eps * dominant_n0[1], sx + eps * dominant_n0[2]
+                )
+                sm = self._sample_3d_field_at_zyx(
+                    sr_1x, sz - eps * dominant_n0[0], sy - eps * dominant_n0[1], sx - eps * dominant_n0[2]
+                )
+                r0 = self._sample_3d_field_at_zyx(rf_1x, sz, sy, sx)
+
+                ds_dh = (sp - sm) / (2.0 * eps)
+                active = sh.valid_uv & (r0 >= 0.12) & (s0.abs() <= 2.40) & (ds_dh.abs() >= 0.25)
+                act_cnt = int(active.sum().item())
+                if act_cnt == 0:
+                    break
+                total_act += act_cnt
+                denom = torch.where(ds_dh >= 0.0, torch.clamp(ds_dh, min=s_floor), torch.clamp(ds_dh, max=-s_floor))
+                dh = torch.clamp(-self.newton_damping * (s0 / denom), -self.newton_max_step_vx, self.newton_max_step_vx)
+                h_cur = torch.where(active, h_cur + dh, h_cur)
+                h_cur = _sep_smooth_2d(h_cur[None, None], sigma=0.90)[0, 0]
+
+            h_sm = _sep_smooth_2d(h_cur[None, None], sigma=1.8)[0, 0]
+            hp = F.pad(h_sm[None, None], (1, 1, 1, 1), mode="replicate")[0, 0]
+            hu = 0.5 * (hp[2:, 1:-1] - hp[:-2, 1:-1])
+            hv = 0.5 * (hp[1:-1, 2:] - hp[1:-1, :-2])
+            inv_tilt = torch.rsqrt(1.0 + hu * hu + hv * hv)
+            nz = (dominant_n0[0] - hu * dominant_u0[0] - hv * dominant_v0[0]) * inv_tilt
+            ny = (dominant_n0[1] - hu * dominant_u0[1] - hv * dominant_v0[1]) * inv_tilt
+            nx = (dominant_n0[2] - hu * dominant_u0[2] - hv * dominant_v0[2]) * inv_tilt
+            nrm_new = torch.stack([nz, ny, nx], dim=-1)
+            dot_prev = (nrm_new * orig_nrm).sum(dim=-1, keepdim=True)
+            nrm_new = torch.where(dot_prev < 0.0, -nrm_new, nrm_new)
+
+            refined.append(
+                TracedSheet(
+                    sheet_id=sh.sheet_id,
+                    seed_anchor_uv=sh.seed_anchor_uv,
+                    seed_n=sh.seed_n,
+                    h_uv=h_cur,
+                    valid_uv=sh.valid_uv,
+                    inv_tilt_uv=inv_tilt,
+                    normal_zyx_uv=nrm_new,
+                    bbox_uv=sh.bbox_uv,
+                )
+            )
+        self.last_newton_refined_pixels = total_act
+        return refined
 
     @staticmethod
     def _octant_axis_starts_and_weights(L: int, ps: int, device: torch.device) -> list[tuple[int, torch.Tensor]]:
@@ -443,6 +573,8 @@ class NeuralSheetTracerV4(LocalSheetTracer):
         else:
             recto_face_1x = None
             carved_ridge_1x = carved_ridge_unsigned_1x
+        self._last_s_recto_1x = s_recto
+        self._last_recto_face_1x = recto_face_1x
         return n_s2[0], coh_s2[0], carved_ridge_1x, recto_face_1x, s_recto
 
     @torch.inference_mode()
@@ -453,6 +585,9 @@ class NeuralSheetTracerV4(LocalSheetTracer):
         *,
         device: torch.device,
         ct_gpu_out: dict[str, torch.Tensor] | None = None,
+        umbilicus: UmbilicusSpline | None = None,
+        crop_origin_zyx_l0: tuple[int, int, int] = (0, 0, 0),
+        scale_from_l0: float = 1.0,
     ) -> TracedCropResult:
         t0 = time.perf_counter()
         D, H, W = (int(x) for x in ct_u8.shape)
@@ -952,6 +1087,33 @@ class NeuralSheetTracerV4(LocalSheetTracer):
                     bbox_uv=(0, U, 0, V),
                 )
             )
+
+        sheets = self._refine_sheets_full_uv_newton(
+            sheets,
+            crop_shape=(D, H, W),
+            dominant_n0=n0,
+            dominant_u0=u0,
+            dominant_v0=v0,
+            u_ax=u_ax,
+            v_ax=v_ax,
+        )
+
+        eff_umb = umbilicus if umbilicus is not None else self.umbilicus
+        if eff_umb is not None and sheets:
+            self.last_inward_lock_fraction = orient_traced_sheets_inward(
+                sheets,
+                crop_shape=(D, H, W),
+                dominant_n0=n0,
+                dominant_u0=u0,
+                dominant_v0=v0,
+                u_ax=u_ax,
+                v_ax=v_ax,
+                umbilicus=eff_umb,
+                crop_origin_zyx_l0=crop_origin_zyx_l0,
+                scale_from_l0=scale_from_l0,
+            )
+        else:
+            self.last_inward_lock_fraction = None
 
         return TracedCropResult(
             crop_shape=(D, H, W),

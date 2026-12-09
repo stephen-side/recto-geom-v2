@@ -580,7 +580,7 @@ class DualRectoGeomNet3DV2Wrapper(nn.Module):
         }
 
 
-GITHUB_RELEASE_BASE_URL = "https://github.com/stephen-side/recto-geom-v2/releases/download/v2.0.0"
+GITHUB_RELEASE_BASE_URL = "https://github.com/stephen-side/recto-geom-v2/releases/download/v2.1.0"
 
 RELEASE_WEIGHT_SPECS: dict[str, dict[str, Any]] = {
     "best_recto_geom_net3d_v2.pt": {
@@ -610,7 +610,7 @@ def ensure_release_weight(
     auto_download: bool = True,
     verify_sha256: bool = True,
 ) -> Path:
-    """Resolve a geometry checkpoint path, auto-downloading from GitHub Release `v2.0.0` & verifying SHA-256."""
+    """Resolve a geometry checkpoint path, auto-downloading from GitHub Release `v2.1.0` & verifying SHA-256."""
     ckpt_p = Path(ckpt_path)
     spec = RELEASE_WEIGHT_SPECS.get(ckpt_p.name)
     if not ckpt_p.is_file():

@@ -6,10 +6,12 @@ __pycache__/
 build/
 dist/
 
-# Model weight binaries (distributed via GitHub Release v2.0.0; SHA256SUMS.txt is tracked)
+# Model weight binaries (distributed via GitHub Release v2.1.0; SHA256SUMS.txt is tracked)
 weights/*.pt
 
-# Local evaluation caches & generated outputs
+# Local evaluation caches, release notes scratch & generated outputs
 cache_2877/
 unwrapped_sheets/
 *.npz
+DISCORD_V21_REPLY.txt
+_release_notes_v21.md

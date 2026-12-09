@@ -29,6 +29,7 @@ import torch
 from recto_geom_v2.compliance import assert_crop_size_legal, assert_training_region_legal
 from recto_geom_v2.model import load_recto_geom_net3d_any
 from recto_geom_v2.tracer import NeuralSheetTracerV4, measure_crop_geometric_accuracy
+from recto_geom_v2.umbilicus import UmbilicusSpline
 
 BUCKET = "https://vesuvius-challenge-open-data.s3.us-east-1.amazonaws.com/PHerc0841"
 SCANS = {
@@ -288,10 +289,12 @@ def evaluate_2877_geometry(
     w_le15 = 0.0
     w_le20 = 0.0
     w_deg = 0.0
+    w_inw = 0.0
+    n_inw = 0
     t0 = time.perf_counter()
     for oz, oy, ox in origins:
         ct_crop = volume.read_bbox((oz, oy, ox, oz + 256, oy + 256, ox + 256)).copy()
-        res = tracer.trace_crop(ct_crop, VOXEL_UM_9, device=device)
+        res = tracer.trace_crop(ct_crop, VOXEL_UM_9, device=device, crop_origin_zyx_l0=(oz, oy, ox))
         m = measure_crop_geometric_accuracy(res, (oz, oy, ox), all_pts_zyx, all_nrm_zyx, interior_margin_vx=20.0)
         n = int(m.get("n_pts", 0))
         if n > 0:
@@ -301,8 +304,11 @@ def evaluate_2877_geometry(
             w_le15 += n * float(m["pct_le_1p5vx"])
             w_le20 += n * float(m["pct_le_2vx"])
             w_deg += n * float(m["median_normal_deg"])
+            if tracer.last_inward_lock_fraction is not None:
+                w_inw += n * float(tracer.last_inward_lock_fraction) * 100.0
+                n_inw += n
     denom = max(tot_w, 1)
-    return {
+    out_stats: dict[str, Any] = {
         "crop_step_vx": int(step),
         "n_crops": len(origins),
         "total_interior_gt_checks": tot_w,
@@ -313,6 +319,9 @@ def evaluate_2877_geometry(
         "weighted_median_normal_deg": round(w_deg / denom, 3),
         "elapsed_sec": round(time.perf_counter() - t0, 2),
     }
+    if n_inw > 0:
+        out_stats["weighted_pct_inward_recto_normal"] = round(w_inw / n_inw, 2)
+    return out_stats
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -321,6 +330,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--geom-ckpt", type=Path, default=pkg_root / "weights" / "best_recto_geom_net3d_v2.pt")
     ap.add_argument("--cache-dir", type=Path, default=pkg_root / "cache_2877")
     ap.add_argument("--step", type=int, default=160)
+    ap.add_argument("--step-uv", type=int, default=2, help="Heun UV integration lattice step (v2.1 default: 2, v2.0: 4)")
+    ap.add_argument("--newton-iters", type=int, default=3, help="Full-UV slope-normalized Newton s_recto->0 steps (v2.1 default: 3)")
+    ap.add_argument("--umbilicus-json", type=Path, default=None, help="Optional scroll umbilicus JSON for inward (-r_hat) polarity lock")
     ap.add_argument("--max-crops", type=int, default=None)
     ap.add_argument("--solo-v2", action="store_true", help="Disable auxiliary V1 touching-seam head")
     ap.add_argument("--device", type=str, default=None)
@@ -330,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     device = torch.device(args.device) if args.device else torch.device("cuda" if torch.cuda.is_available() else "cpu")
     all_pts, all_nrm = load_2877_surface_points_zyx(args.cache_dir)
     vol = StandaloneOMEZarrV2Volume(SCANS["9.366um"][1], args.cache_dir / "pherc0841_9p366um_chunks")
+    umb = UmbilicusSpline.from_json(args.umbilicus_json, scroll_id="PHerc0841") if args.umbilicus_json else None
 
     geom_model = load_recto_geom_net3d_any(args.geom_ckpt, device=device, use_v1_seam_fusion=not args.solo_v2)
     tracer = NeuralSheetTracerV4(
@@ -338,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
         recto_snap_blend=0.90,
         uv_size=288,
         n_size=320,
+        step_uv=args.step_uv,
+        newton_iters=args.newton_iters,
+        umbilicus=umb,
         min_sheet_sep_vx=5.0,
     )
     stats = evaluate_2877_geometry(all_pts, all_nrm, vol, tracer, device, step=args.step, max_crops=args.max_crops)

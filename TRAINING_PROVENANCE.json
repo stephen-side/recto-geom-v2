@@ -1,15 +1,22 @@
 {
   "release_package": "recto-geom-v2",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "license": "MIT",
-  "domain": "3D Local Papyrus Sheet Geometry, Signed Recto-Face SDF, Touching-Wrap Seam Detection & VC3D .tifxyz Surface Unwrapping",
+  "domain": "3D Local Papyrus Sheet Geometry, Signed Recto-Face SDF, Slope-Normalized Newton Zero-Crossing Snap, Optional Umbilicus Polarity Lock, Touching-Wrap Seam Detection & VC3D .tifxyz Surface Unwrapping",
   "ink_detection_weights_included": false,
+  "external_cc_by_nc_weights_or_atlas_data_used": false,
   "zero_gp27_reserved_overlap": true,
   "zero_blind_holdout_overlap": true,
   "blind_holdouts_excluded_from_training": [
     "PHerc0841",
     "PHerc0343",
     "PHerc0306B"
+  ],
+  "v2_1_0_pure_code_upgrades": [
+    "step_uv=2 Heun ring-wavefront UV integration lattice (2x finer than v2.0.0 step_uv=4)",
+    "3-step slope-normalized damped Newton full-UV s_recto(x)->0 refinement (cut 022814 24-crop med|dz| 1.9412 -> 1.5619 vx, +9.27 pp <= 2.0 vx)",
+    "Optional UmbilicusSpline (multi-branch & S-fold safe) inward radial (-r_hat) sheet-normal polarity lock (34_prizes.md Exception 1)",
+    "S3-verified Level-0 Z dimensions across all 13 GP27_RESERVED_Z_RANGES_L0 entries in recto_geom_v2.compliance"
   ],
   "checkpoints": [
     {
@@ -25,7 +32,7 @@
       "val_metrics_7scroll": {
         "zero_cross_abs_med_vx": 0.609,
         "zero_cross_bias_med_vx": -0.174,
-        "u_dist_mae_vx": 0.790,
+        "u_dist_mae_vx": 0.79,
         "pct_u_dist_le_1p25vx": 80.17,
         "sfold_normal_deg_med": 8.764
       }
@@ -68,13 +75,17 @@
     "scan_id": "20250821151531",
     "voxel_um": 9.366,
     "energy_kev": 113.0,
-    "crop_shape_zyx": [256, 256, 256],
+    "crop_shape_zyx": [
+      256,
+      256,
+      256
+    ],
     "crop_extent_mm": 2.3977,
     "external_mesh_at_inference": false,
     "n_crops_step160": 211,
     "total_interior_gt_checks": 142512,
     "v1_midplane_baseline_median_abs_dz_vx": 3.0115,
-    "v2_recto_face_median_abs_dz_vx": 1.8210,
+    "v2_recto_face_median_abs_dz_vx": 1.821,
     "relative_dz_error_reduction_pct": 39.53,
     "weighted_pct_le_1vx": 31.65,
     "weighted_pct_le_1p5vx": 45.53,
